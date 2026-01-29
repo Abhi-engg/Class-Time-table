@@ -153,7 +153,7 @@ const Navbar = () => {
                 <span>Resources</span>
                 <motion.svg
                   animate={{ rotate: isResourcesOpen ? 180 : 0 }}
-                  transition={{ duration: 0.2 }}
+                transition={{ duration: 0.2 }}
                   className="ml-2 h-4 w-4"
                   fill="none"
                   stroke="currentColor"

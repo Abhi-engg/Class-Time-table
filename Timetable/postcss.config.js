@@ -3,5 +3,4 @@ export default {
     '@tailwindcss/postcss': {}, // Add this line
     autoprefixer: {},
   },
-
 } 
