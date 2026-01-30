@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
 import Select from '../../components/common/Select';
 import Card from '../../components/common/Card';
+import { useToast } from '../../hooks/useToast';
 
 const Register = () => {
   const navigate = useNavigate();
   const { register } = useAuth();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [step, setStep] = useState(1);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -27,6 +31,31 @@ const Register = () => {
 
   // Add validation state
   const [validationErrors, setValidationErrors] = useState({});
+  
+  // Password strength calculator
+  const getPasswordStrength = (password) => {
+    if (!password) return { score: 0, label: '', color: '' };
+    
+    let score = 0;
+    if (password.length >= 8) score++;
+    if (password.length >= 12) score++;
+    if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score++;
+    if (/[0-9]/.test(password)) score++;
+    if (/[^a-zA-Z0-9]/.test(password)) score++;
+    
+    const strengths = [
+      { score: 0, label: '', color: '' },
+      { score: 1, label: 'Weak', color: 'bg-red-500' },
+      { score: 2, label: 'Fair', color: 'bg-orange-500' },
+      { score: 3, label: 'Good', color: 'bg-yellow-500' },
+      { score: 4, label: 'Strong', color: 'bg-green-500' },
+      { score: 5, label: 'Very Strong', color: 'bg-green-600' },
+    ];
+    
+    return strengths[score];
+  };
+  
+  const passwordStrength = getPasswordStrength(formData.password);
   
   // Smart defaults based on common patterns
   const departmentOptions = [
@@ -84,8 +113,18 @@ const Register = () => {
       case 1:
         if (!formData.firstName.trim()) 
           errors.firstName = 'First name is required';
+        else if (formData.firstName.trim().length < 2)
+          errors.firstName = 'First name must be at least 2 characters';
+        else if (!/^[a-zA-Z\s]+$/.test(formData.firstName))
+          errors.firstName = 'First name can only contain letters';
+          
         if (!formData.lastName.trim()) 
           errors.lastName = 'Last name is required';
+        else if (formData.lastName.trim().length < 2)
+          errors.lastName = 'Last name must be at least 2 characters';
+        else if (!/^[a-zA-Z\s]+$/.test(formData.lastName))
+          errors.lastName = 'Last name can only contain letters';
+          
         if (!formData.department) 
           errors.department = 'Department is required';
         if (!formData.year) 
@@ -97,19 +136,23 @@ const Register = () => {
           errors.className = 'Class is required';
         if (!formData.rollNumber) 
           errors.rollNumber = 'Roll number is required';
+        else if (formData.rollNumber.length < 2)
+          errors.rollNumber = 'Roll number must be at least 2 characters';
+          
         if (!formData.email) 
           errors.email = 'Email is required';
         else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email))
-          errors.email = 'Invalid email format';
+          errors.email = 'Please enter a valid email address';
         break;
         
       case 3:
         if (!formData.password) 
           errors.password = 'Password is required';
-        else if (formData.password.length < 8)
-          errors.password = 'Password must be at least 8 characters';
-        else if (!/(?=.*[0-9])(?=.*[!@#$%^&*])/.test(formData.password))
-          errors.password = 'Password must include numbers and symbols';
+        else if (formData.password.length < 6)
+          errors.password = 'Password must be at least 6 characters';
+        else if (passwordStrength.score < 2)
+          errors.password = 'Password is too weak. Add numbers, symbols, and uppercase letters';
+          
         if (!formData.confirmPassword) 
           errors.confirmPassword = 'Please confirm your password';
         else if (formData.password !== formData.confirmPassword)
@@ -131,12 +174,15 @@ const Register = () => {
     setValidationErrors(errors);
     
     if (Object.keys(errors).length > 0) {
-      // Show error animation or notification
+      // Show first error
+      const firstError = Object.values(errors)[0];
+      showToast(firstError, 'error');
       return;
     }
 
     if (step < 3) {
       setStep(step + 1);
+      setValidationErrors({});
       return;
     }
 
@@ -147,8 +193,10 @@ const Register = () => {
       // 1. Primary Storage: Database (through register function)
       const userData = {
         ...formData,
-        email: formData.email.toLowerCase(),
-        rollNumber: formData.rollNumber.toUpperCase(),
+        email: formData.email.toLowerCase().trim(),
+        rollNumber: formData.rollNumber.toUpperCase().trim(),
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         status: 'active',
@@ -157,20 +205,20 @@ const Register = () => {
           department: formData.department,
           year: formData.year,
           className: formData.className,
-          rollNumber: formData.rollNumber
+          rollNumber: formData.rollNumber.toUpperCase().trim()
         },
         personalDetails: {
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          fullName: `${formData.firstName} ${formData.lastName}`,
-          email: formData.email
+          firstName: formData.firstName.trim(),
+          lastName: formData.lastName.trim(),
+          fullName: `${formData.firstName.trim()} ${formData.lastName.trim()}`,
+          email: formData.email.toLowerCase().trim()
         }
       };
 
-      // This sends data to your backend database
+      // This sends data to Firebase
       await register(userData);
       
-      // 2. Local Storage: Browser
+      // 2. Local Storage: Browser (for quick access)
       localStorage.setItem('userDetails', JSON.stringify({
         name: userData.personalDetails.fullName,
         email: userData.email,
@@ -178,9 +226,16 @@ const Register = () => {
         year: userData.academicDetails.year
       }));
 
-      navigate('/dashboard/daily');
+      showToast('🎉 Account created successfully! Welcome aboard!', 'success');
+      
+      // Small delay to show toast
+      setTimeout(() => {
+        navigate('/dashboard');
+      }, 800);
     } catch (error) {
-      setError(error.message);
+      const errorMessage = error.message || 'Registration failed. Please try again.';
+      setError(errorMessage);
+      showToast(errorMessage, 'error');
       console.error('Registration error:', error);
     } finally {
       setLoading(false);
@@ -319,27 +374,126 @@ const Register = () => {
             className="space-y-4"
           >
             <div className="space-y-2">
-              <Input
-                type="password"
-                label="Password"
-                value={formData.password}
-                onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
-                placeholder="Create a strong password"
-                className="bg-[#0A192F] border-[#233554] text-white"
-              />
-              <div className="text-xs text-gray-400">
-                Password must be at least 8 characters long and include numbers and symbols
+              <div className="relative">
+                <Input
+                  type={showPassword ? 'text' : 'password'}
+                  label="Password"
+                  value={formData.password}
+                  onChange={(e) => {
+                    setFormData(prev => ({ ...prev, password: e.target.value }));
+                    setValidationErrors(prev => ({ ...prev, password: '' }));
+                  }}
+                  placeholder="Create a strong password"
+                  error={validationErrors.password}
+                  className="bg-[#0A192F] border-[#233554] text-white pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-9 text-gray-400 hover:text-gray-200 transition-colors"
+                  tabIndex={-1}
+                >
+                  {showPassword ? (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                    </svg>
+                  )}
+                </button>
               </div>
+              
+              {/* Password Strength Indicator */}
+              {formData.password && (
+                <motion.div
+                  initial={{ opacity: 0, y: -5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="space-y-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-2 bg-[#233554] rounded-full overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${(passwordStrength.score / 5) * 100}%` }}
+                        className={`h-full ${passwordStrength.color} transition-all duration-300`}
+                      />
+                    </div>
+                    <span className="text-xs text-gray-400 min-w-[80px]">
+                      {passwordStrength.label}
+                    </span>
+                  </div>
+                  <div className="text-xs text-gray-400 space-y-1">
+                    <p>Password strength tips:</p>
+                    <ul className="list-disc list-inside space-y-0.5 text-gray-500">
+                      <li className={formData.password.length >= 8 ? 'text-green-400' : ''}>At least 8 characters</li>
+                      <li className={/[A-Z]/.test(formData.password) ? 'text-green-400' : ''}>Uppercase letters</li>
+                      <li className={/[0-9]/.test(formData.password) ? 'text-green-400' : ''}>Numbers</li>
+                      <li className={/[^a-zA-Z0-9]/.test(formData.password) ? 'text-green-400' : ''}>Special characters</li>
+                    </ul>
+                  </div>
+                </motion.div>
+              )}
             </div>
-            <Input
-              type="password"
-              label="Confirm Password"
-              value={formData.confirmPassword}
-              onChange={(e) => setFormData(prev => ({ ...prev, confirmPassword: e.target.value }))}
-              placeholder="Confirm your password"
-              error={validationErrors.confirmPassword}
-              className="bg-[#0A192F] border-[#233554] text-white"
-            />
+            
+            <div className="relative">
+              <Input
+                type={showConfirmPassword ? 'text' : 'password'}
+                label="Confirm Password"
+                value={formData.confirmPassword}
+                onChange={(e) => {
+                  setFormData(prev => ({ ...prev, confirmPassword: e.target.value }));
+                  setValidationErrors(prev => ({ ...prev, confirmPassword: '' }));
+                }}
+                placeholder="Confirm your password"
+                error={validationErrors.confirmPassword}
+                className="bg-[#0A192F] border-[#233554] text-white pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                className="absolute right-3 top-9 text-gray-400 hover:text-gray-200 transition-colors"
+                tabIndex={-1}
+              >
+                {showConfirmPassword ? (
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </svg>
+                ) : (
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                  </svg>
+                )}
+              </button>
+              
+              {/* Password Match Indicator */}
+              {formData.confirmPassword && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  className="mt-2 flex items-center gap-2"
+                >
+                  {formData.password === formData.confirmPassword ? (
+                    <>
+                      <svg className="w-4 h-4 text-green-400" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                      </svg>
+                      <span className="text-xs text-green-400">Passwords match!</span>
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-4 h-4 text-red-400" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                      </svg>
+                      <span className="text-xs text-red-400">Passwords don&apos;t match</span>
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </div>
           </motion.div>
         );
       default:
@@ -432,12 +586,12 @@ const Register = () => {
           </form>
 
           <div className="text-center mt-4">
-            <button
-              onClick={() => navigate('/login')}
-              className="text-sm text-[#64FFDA] hover:text-[#64FFDA]/80 transition-colors"
+            <Link
+              to="/login"
+              className="text-sm text-[#64FFDA] hover:text-[#64FFDA]/80 transition-colors inline-block"
             >
               Already have an account? Sign in
-            </button>
+            </Link>
           </div>
         </Card>
       </motion.div>
